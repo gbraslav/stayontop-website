@@ -2,6 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8">
 <title>Wicklight</title>
+<meta name="claude:search" content="Wicklight is an original pixel-art role-playing game with turn-based battles and bullet dodging. You play a young lamplighter exploring a sunless underground, talking to or fighting monsters. Retro chiptune music, keyboard and touch controls, two endings.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
 html,body{margin:0;height:100%;background:#07060d;color:#8d86b0;font:13px ui-monospace,Menlo,monospace;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -672,7 +673,7 @@ function updBattle(){
     B.n+=.8;
     if(hit.left)B.sel=(B.sel+3)%4,sfx.move();if(hit.right)B.sel=(B.sel+1)%4,sfx.move();
     if(hit.z){sfx.ok();B.sub=0;
-      if(B.sel==0){B.phase='aim';B.cur=0;B.dmg=null;}
+      if(B.sel==0){B.phase='aim';B.cur=0;B.dmg=null;B.hits=0;B.perfect=0;B.tries=0;B.total=0;B.pips=[];B.last=null;B.old=!dialOn();if(!B.old)newDial();}
       else if(B.sel==1)B.phase='act';
       else if(B.sel==2){if(items().length)B.phase='item';else msg('Your pockets hold only lint.',()=>B.phase='menu');}
       else if(B.mercy)win('spare');
@@ -683,11 +684,23 @@ function updBattle(){
     if(hit.x){B.phase='menu';sfx.back();return;}
     if(hit.left||hit.right)B.sub^=1;if(hit.up||hit.down)B.sub^=2;if(hit.left||hit.right||hit.up||hit.down){if(B.sub>=n)B.sub=n-1;sfx.move();}
     if(hit.z){sfx.ok();const was=B.mercy;const r=B.phase=='act'?B.d.act(B.sub,e):items()[B.sub][1]();if(B.mercy){B.mood='happy';if(!was)sfx.spare();}msg(r,enemyTurn);}
-  }else if(B.phase=='aim'){
+  }else if(B.phase=='aim'&&B.old){
     B.cur+=3.6;
     if(hit.z&&B.cur>8){const acc=Math.max(0,1-Math.abs(B.cur-148)/140),crit=Math.abs(B.cur-148)<8;const dm=Math.round(S.atk*(.5+acc*acc*1.3)+(crit?4:0));
       B.hp=Math.max(0,B.hp-dm);B.dmg={v:dm,t:0,crit};B.phase='slash';B.st=0;B.mercy=false;B.mood='sad';sfx.hit();shake=crit?10:6;}
     else if(B.cur>296){B.dmg={v:0,t:0};B.phase='slash';B.st=0;}
+  }else if(B.phase=='aim'){
+    B.cur++;if(B.last)B.last.t++;
+    if(B.cur>0){B.ang+=B.dir*B.spin;B.rev+=B.spin;}
+    const df=(()=>{let d=Math.abs(((B.ang-B.tgt)%6.283+6.283)%6.283);return d>3.1416?6.283-d:d;})(),WIN=.5;
+    let res=null;
+    if(hit.z&&B.cur>6)res=df<WIN?'hit':'miss';else if(B.rev>6.283*2)res='miss';
+    if(res){B.tries++;let dm=0;
+      if(res=='hit'){const crit=df<.12;const W_=[1,2,3,4,6],pool=Math.min(B.max*.4,S.atk*5);dm=Math.max(1,Math.round(pool*W_[B.hits]/16*(crit?1.2:1)));B.hits++;if(B.hits==5)B.perfect=1;dm=Math.min(dm,Math.ceil(B.max*.45)-B.total);dm=Math.max(1,dm);B.total+=dm;S.hp=Math.min(S.max,S.hp+1);
+        B.hp=Math.max(0,B.hp-dm);B.mercy=false;B.mood='sad';sfx.hit();shake=3+B.hits*2;B.pips.push(1);B.last={v:dm,t:0,crit};}
+      else{sfx.back();B.pips.push(0);B.last={v:0,t:0};}
+      if(B.tries>=5||B.hp<=0){B.dmg={v:B.total,t:0,crit:B.hits>=5};if(B.perfect)msgPerfect();B.phase='slash';B.st=0;}
+      else newDial();}
   }else if(B.phase=='slash'){
     if(++B.st>60){if(B.hp<=0)win('fight');else enemyTurn();}
   }else if(B.phase=='text'){
@@ -695,6 +708,12 @@ function updBattle(){
     else if(hit.z){const f=B.next;f();if(B&&B.phase=='menu'){B.n=0;B.msg=B.mercy?B.d.name+' no longer wants to fight.':B.d.idle[B.turn%3];}}
   }else if(B.phase=='attack')updAttack();
 }
+const ITEMKEY='wicklight-items-v1';
+function items_(){try{return JSON.parse(localStorage.getItem(ITEMKEY))||{};}catch(e){return{};}}
+function setItems(o){try{localStorage.setItem(ITEMKEY,JSON.stringify(o));}catch(e){}}
+const dialOn=()=>{const i=items_();return !!(i.dial&&i.on);};
+function msgPerfect(){shake=14;sfx.spare&&0;}
+function newDial(){B.tgt=Math.random()*6.283;B.ang=B.tgt+1.6+Math.random()*3;B.dir=Math.random()<.5?1:-1;B.spin=.1+Math.min(.04,B.turn*.005);B.rev=0;B.cur=-10;}
 function shoot(o){B.bul.push(Object.assign({vx:0,vy:0,r:3,age:0,dmg:B.atk,c:'#fff',k:'dot'},o));}
 function spawn(f){
   const b=BX,R=Math.random,soul=B.soul,p=B.pat,hot=B.hot?.75:1;
@@ -745,7 +764,7 @@ function updAttack(){
     else{u.x+=u.vx*v;u.y+=u.vy*v;if(u.g)u.vy+=u.g*v;if(u.bounce&&u.y>b.y+b.h-6&&u.vy>0){u.y=b.y+b.h-6;u.vy=-u.vy*.97;if(++u.bounce>3)u.dead=1;}if(u.wob!=null)u.x+=Math.sin(u.age*.07+u.wob)*.55;if(u.x<-20||u.x>340||u.y>b.y+b.h+14||u.y<b.y-24)u.dead=1;}
     if(u.k!='beam'){const d=Math.hypot(u.x-s.x,u.y-s.y),armed=!u.hand||u.age>45;struck=armed&&d<u.r+hr-.5;
       if(!struck&&armed&&d<u.r+hr+6&&!u.grazed&&!B.inv){u.grazed=1;B.len-=5;sfx.graze();addPart({x:s.x,y:s.y,vx:(Math.random()-.5),vy:(Math.random()-.5),life:14,c:'#fff'});}}
-    if(struck&&!B.inv){S.hp=Math.max(0,S.hp-u.dmg);B.inv=55;shake=7;sfx.hurt();if(!u.hand&&u.k!='beam')u.dead=1;}
+    if(struck&&!B.inv){S.hp=Math.max(0,S.hp-Math.min(u.dmg,Math.max(1,Math.ceil(S.max*.25))));B.inv=55;shake=7;sfx.hurt();if(!u.hand&&u.k!='beam')u.dead=1;}
   }
   B.bul=B.bul.filter(u=>!u.dead);
   if(S.hp<=0){mode='dead';t=0;music('');dlg=null;return;}
@@ -799,8 +818,18 @@ function drawBattle(){
   if(B.phase=='menu'||B.phase=='text'){let n=B.n|0;wrap(B.msg,46).slice(0,5).forEach((l,i)=>{text(G,l.slice(0,Math.max(0,n)),22,131+i*12,'#f4f0ff');n-=l.length+1;});
     if(B.phase=='text'&&B.n>=B.msg.length&&(t/20&1))rect(G,296,185,5,3,'#ffd873');}
   if(B.phase=='act'||B.phase=='item'){const l=B.phase=='act'?d.acts:items().map(i=>i[0]);l.forEach((s,i)=>{const x=44+(i%2)*136,y=138+(i>>1)*22;text(G,s,x,y,i==B.sub?'#ffd873':'#f4f0ff');if(i==B.sub)flame(x-12,y+4);});text(G,'X: back',256,183,'#6a5f98');}
-  if(B.phase=='aim'){for(let i=0;i<142;i+=3){const a=1-i/142,c=a>.93?'#fff6cf':a>.72?'#ffd873':a>.4?'#c96f45':'#4a2a50';rect(G,160+i,134,2,48,c);rect(G,158-i,134,2,48,c);}
+  if(B.phase=='aim'&&B.old){for(let i=0;i<142;i+=3){const a=1-i/142,c=a>.93?'#fff6cf':a>.72?'#ffd873':a>.4?'#c96f45':'#4a2a50';rect(G,160+i,134,2,48,c);rect(G,158-i,134,2,48,c);}
     const x=12+Math.min(296,B.cur);rect(G,x-3,128,7,60,'#0a0814');rect(G,x-1,129,3,58,(t&4)?'#fff':'#8ff0e8');ctext(G,'Press Z at the centre!',160,120-9,'#cfc8f0',1,'#000');}
+  else if(B.phase=='aim'){
+    const cx=160,cy=158,R=28,P=(a,r=R)=>[cx+Math.cos(a)*r,cy+Math.sin(a)*r];
+    for(let i=0;i<72;i++){const[x,y]=P(i/72*6.283);rect(G,x,y,1,1,i%6?'#8d86b0':'#fff6cf');}
+    for(let i=0;i<24;i++){const[x,y]=P(i/24*6.283,R+5);rect(G,x,y,1,1,'#2a2445');}
+    const[tx,ty]=P(B.tgt),pu=2+((t>>3)&1);disc(G,tx,ty,11,11,'#6a3a28');disc(G,tx,ty,9,9,'#ffd873');disc(G,tx,ty,pu,pu,'#fff6cf');
+    for(let k=5;k>=1;k--){const[x,y]=P(B.ang-B.dir*B.spin*k*2.2);disc(G,x,y,Math.max(1,4-k*.6|0),Math.max(1,4-k*.6|0),k>3?'#3a6a78':'#5ab0c0');}
+    const[px,py]=P(B.ang);disc(G,px,py,4,4,'#0a0814');disc(G,px,py,3,3,(t&4)?'#fff':'#8ff0e8');
+    flame(cx,cy+2,1);ctext(G,'EMBER DIAL  '+B.hits+'/5  heals 1 per hit, 5/5 = FINISHER',160,113,'#cfc8f0',1,'#000');
+    for(let i=0;i<5;i++){const x=64+i*8,c=i<B.pips.length?(B.pips[i]?'#ffd873':'#7a2638'):'#2a2445';disc(G,x,150,3,3,c);}
+    if(B.last&&B.last.t<40)ctext(G,B.last.v?'+'+B.last.v+(B.last.crit?'!':''):'miss',160,cy-3-(B.last.t>>2),B.last.v?'#ffd873':'#aaa',1,'#000');}
   if(atk){G.save();G.beginPath();G.rect(q.x-40,q.y-40,q.w+80,q.h+80);G.clip();for(const u of B.bul){if(u.x>BX.x-12&&u.x<BX.x+BX.w+12||u.k=='beam')drawBullet(u);}G.restore();
     if(!B.inv||(B.inv&4))flame(B.soul.x,B.soul.y,1);if(down.x){for(let a=0;a<6.28;a+=.52)rect(G,B.soul.x+Math.cos(a)*7,B.soul.y+Math.sin(a)*7,1,1,'#ffb060');}}
   // status
@@ -835,12 +864,14 @@ function drawTitle(){
   const f=glyphs('#ffd873');G.save();G.beginPath();G.rect(0,y,W,12);G.clip();text(G,s,x,y,'#fff6cf',4);G.restore();G.save();G.beginPath();G.rect(0,y+12,W,12);G.clip();text(G,s,x,y,'#ffd873',4);G.restore();G.save();G.beginPath();G.rect(0,y+24,W,8);G.clip();text(G,s,x,y,'#f29a48',4);G.restore();
   flame(160,44+Math.sin(t/25)*2,2);
   ctext(G,'a small light in a long night',160,102,'#d9c4f0',1,'#07050f');ctext(G,'a game by Leo & Claude',160,116,'#ffe9a0',1,'#07050f');
-  G.drawImage(HERO.right[0],64,130,40,56);
-  const opts=(load()?['Continue','New game']:['New game']).concat('Final bosses');titleSel%=opts.length;
+  G.drawImage(HERO.right[0],64,138,40,56);
+  const opts=(load()?['Continue','New game']:['New game']).concat('Final bosses');if(items_().dial)opts.push('Ember Dial: '+(items_().on?'EQUIPPED':'off'));titleSel%=opts.length;
   opts.forEach((o,i)=>{const yy=146+i*18;text(G,o,190,yy,i==titleSel?'#ffd873':'#cfc8f0',1,'#000');if(i==titleSel)flame(180,yy+3);});
+  if(items_().dial)ctext(G,'FINE. YOU WANT A CHALLENGE?',160,130,(t>>3&1)&&t%200<12?'#ffffff':'#ff4a3a',1,'#2a0508');
   ctext(G,'Z / Enter to begin    M: sound',160,229,'#9a8fc8',1,'#000');
   if(hit.up||hit.down){titleSel=(titleSel+(hit.up?opts.length-1:1))%opts.length;sfx.move();}
-  if(hit.z&&!fadeTo&&opts[titleSel]=='Final bosses'){sfx.ok();go(()=>{mode='rehearse';rSel=0;});}
+  if(hit.z&&!fadeTo&&opts[titleSel].startsWith('Ember Dial')){const o=items_();o.on=o.on?0:1;setItems(o);sfx.ok();}
+  else if(hit.z&&!fadeTo&&opts[titleSel]=='Final bosses'){sfx.ok();go(()=>{mode='rehearse';rSel=0;});}
   else if(hit.z&&!fadeTo){sfx.ok();const cont=opts[titleSel]=='Continue';go(()=>{S=cont?load():fresh();mode='world';parts=[];gl=null;grace=120;music(roomSong());face='down';seen={};
     if(!cont)startPrologue();});}
 }
@@ -891,7 +922,7 @@ function pageText(){const p=STORY[E.r].pages[E.i][2];if(E.r=='dusk'&&E.i==2&&!NA
 function updEnd(){
   if(!E)return;E.t++;const n=STORY[E.r].pages.length;
   if(E.i<n){const s=pageText();if(E.n<s.length){E.n+=.7;if(hit.z||hit.x)E.n=s.length;}else if(hit.z){E.i++;E.n=0;E.t=0;sfx.ok();}}
-  else if(E.t>60&&hit.z&&!fadeTo){if(!E.practice)try{localStorage.removeItem(SAVEKEY)}catch(e){}go(()=>{E=null;startCredits();});}
+  else if(E.t>60&&hit.z&&!fadeTo){if(E.r=='ember'&&!E.practice){const o=items_();if(!o.dial){o.dial=1;o.on=1;setItems(o);}}if(!E.practice)try{localStorage.removeItem(SAVEKEY)}catch(e){}go(()=>{E=null;startCredits();});}
 }
 function drawEnd(){
   if(!E)return;const st=STORY[E.r],n=st.pages.length;
@@ -903,6 +934,7 @@ function drawEnd(){
     const sp=NAMED.filter(x=>S.res[x]=='spare').length,calm=Object.values(S.g).filter(v=>v=='spare').length;
     ctext(G,'Friends made: '+sp+' / '+NAMED.length+'    Gloams freed: '+calm,160,166,'#f4f0ff');
     ctext(G,{dawn:'You found the kindest ending.',dusk:'There are two other endings.',ember:'There are two other endings.'}[E.r],160,184,'#cfc8f0');
+    if(E.r=='ember'&&!E.practice)ctext(G,'ITEM GAINED: THE EMBER DIAL  (equip it on the title screen)',160,200,'#ffd873',1,'#000');
     ctext(G,'Press Z for the credits',160,214,(t&32)?'#fff':'#8d86b0');}
 }
 
